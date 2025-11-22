@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Project Ideas | ZenithView</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+      <nav>
+        <a href="index.html">Dashboard</a>
+        <a href="team.html">Team</a>
+        <a href="projects.html">Projects</a>
+        <a href="tasks.html">Tasks</a>
+        <a href="weekly.html">Weekly</a>
+        <a href="ideas.html" class="active">Ideas</a>
+        <a href="#" id="logout-link">Logout</a>
+      </nav>
+    </header>
+    <main class="panel" style="margin:20px auto; max-width:900px; width:100%;">
+      <h2>Project Ideas</h2>
+      <p style="font-size:13px;color:#94a3b8;">Share new ideas for projects and promote innovation. Admins can convert approved ideas into projects.</p>
+
+      <!-- Idea submission form -->
+      <div id="idea-form-container" style="margin-top:16px;">
+        <form id="idea-form">
+          <label>
+            Idea title
+            <input id="idea-title" type="text" placeholder="e.g. New marketing campaign" required />
+          </label>
+          <label>
+            Description
+            <textarea id="idea-desc" placeholder="Describe the idea, value proposition, resources needed..." required></textarea>
+          </label>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn">Submit Idea</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Ideas list -->
+      <h3 style="margin-top:28px;">Submitted Ideas</h3>
+      <div class="list" id="ideas-list" style="margin-top:8px;"></div>
+    </main>
+    <footer>
+      © <span id="year"></span> ZenithView. All rights reserved.
+    </footer>
+    <script>
+      document.getElementById('year').textContent = new Date().getFullYear();
+      ensureLoggedIn();
+      const currentUser = getCurrentUser();
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      document.getElementById('logout-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        logout();
+        window.location.href = 'login.html';
+      });
+      // Load ideas and projects
+      let { ideas, projects, members, tasks } = loadData();
+      if (!ideas) ideas = [];
+      const ideasList = document.getElementById('ideas-list');
+
+      function getUserName(userId) {
+        // Find user by id in users store or members list
+        const users = loadUsers();
+        const user = users.find((u) => u.id === userId);
+        if (user) return user.name;
+        const member = members.find((m) => m.id === userId);
+        return member ? member.name : 'Unknown';
+      }
+
+      function renderIdeas() {
+        ideasList.innerHTML = '';
+        if (!ideas || ideas.length === 0) {
+          ideasList.innerHTML = '<div style="text-align:center;padding:12px;color:#94a3b8;font-size:14px;">No ideas submitted yet.</div>';
+          return;
+        }
+        ideas.forEach((idea) => {
+          const item = document.createElement('div');
+          item.className = 'list-item';
+          const info = document.createElement('div');
+          info.className = 'info';
+          // Title
+          const title = document.createElement('div');
+          title.style.fontWeight = '500';
+          title.textContent = idea.title;
+          info.appendChild(title);
+          // Meta: author and date
+          const meta = document.createElement('div');
+          meta.style.fontSize = '12px';
+          meta.style.color = '#94a3b8';
+          const date = new Date(idea.createdAt);
+          const dateStr = date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+          meta.textContent = `${getUserName(idea.authorId)} · ${dateStr}`;
+          info.appendChild(meta);
+          // Description
+          const desc = document.createElement('div');
+          desc.style.fontSize = '12px';
+          desc.style.color = '#64748b';
+          desc.textContent = idea.description;
+          info.appendChild(desc);
+          item.appendChild(info);
+          // Actions
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+          // Convert to project (admin only)
+          if (isAdmin) {
+            const convertBtn = document.createElement('button');
+            convertBtn.className = 'tiny-btn';
+            convertBtn.textContent = 'convert';
+            convertBtn.addEventListener('click', () => {
+              // Ask for start/due date via prompts
+              const defaultStart = todayISO();
+              const startDate = prompt('Start date (YYYY-MM-DD):', defaultStart);
+              if (!startDate) return;
+              const dueDate = prompt('Due date (YYYY-MM-DD):', startDate);
+              if (!dueDate) return;
+              if (new Date(dueDate) < new Date(startDate)) {
+                alert('Due date cannot be before start date.');
+                return;
+              }
+              const drive = prompt('Drive link (optional):', '');
+              const notes = prompt('Project notes (optional):', idea.description);
+              projects.push({ id: uid(), name: idea.title, startDate, dueDate, notes: notes || idea.description, driveLink: drive || '' });
+              // remove idea
+              ideas = ideas.filter((i) => i.id !== idea.id);
+              saveData({ projects, ideas });
+              renderIdeas();
+              alert('Project created from idea.');
+            });
+            actions.appendChild(convertBtn);
+          }
+          // Delete idea (admin or author)
+          if (isAdmin || currentUser.id === idea.authorId) {
+            const delBtn = document.createElement('button');
+            delBtn.className = 'tiny-btn';
+            delBtn.textContent = 'delete';
+            delBtn.addEventListener('click', () => {
+              if (confirm('Delete this idea?')) {
+                ideas = ideas.filter((i) => i.id !== idea.id);
+                saveData({ ideas });
+                renderIdeas();
+              }
+            });
+            actions.appendChild(delBtn);
+          }
+          item.appendChild(actions);
+          ideasList.appendChild(item);
+        });
+      }
+
+      renderIdeas();
+
+      // Idea submission (any logged user)
+      document.getElementById('idea-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = document.getElementById('idea-title').value.trim();
+        const desc = document.getElementById('idea-desc').value.trim();
+        if (!title || !desc) return;
+        ideas.push({ id: uid(), title, description: desc, authorId: currentUser.id, createdAt: Date.now() });
+        saveData({ ideas });
+        document.getElementById('idea-form').reset();
+        renderIdeas();
+      });
+
+      // Storage event listener to sync across tabs
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEYS.ideas || e.key === STORAGE_KEYS.projects) {
+          ({ ideas, projects, members, tasks } = loadData());
+          renderIdeas();
+        }
+      });
+    </script>
+  </body>
+</html>

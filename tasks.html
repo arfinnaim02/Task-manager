@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tasks | ZenithView</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+      <nav>
+        <a href="index.html">Dashboard</a>
+        <a href="team.html">Team</a>
+        <a href="projects.html">Projects</a>
+        <a href="tasks.html" class="active">Tasks</a>
+        <a href="weekly.html">Weekly</a>
+        <a href="ideas.html">Ideas</a>
+        <a href="#" id="logout-link">Logout</a>
+      </nav>
+    </header>
+    <main class="panel" style="margin:20px auto; max-width:1100px; width:100%;">
+      <h2>Tasks</h2>
+      <p style="font-size:13px;color:#94a3b8;">Create daily tasks and track progress. Limit of 2 tasks per member per day.</p>
+
+      <!-- Task Form -->
+      <form id="task-form">
+        <div class="grid-2">
+          <label>
+            Date
+            <input id="task-date" type="date" required />
+          </label>
+        <label>
+          Assigned to
+          <select id="task-member" required>
+            <!-- The first option is a placeholder and will be replaced dynamically -->
+          </select>
+        </label>
+        </div>
+        <label>
+          Project
+          <select id="task-project" required></select>
+        </label>
+        <label>
+          Task title
+          <input id="task-title" type="text" placeholder="e.g. Homepage hero section" required />
+        </label>
+        <label>
+          Drive link (optional)
+          <input id="task-drive" type="url" placeholder="Google Drive link" />
+        </label>
+        <div class="grid-2">
+          <label>
+            Planned hours
+            <input id="task-hours" type="number" min="0" step="0.1" placeholder="e.g. 3.5" required />
+          </label>
+          <label>
+            Status
+            <select id="task-status" required>
+              <option value="todo">To do</option>
+              <option value="in_progress">In progress</option>
+              <option value="done">Done</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          Notes (optional)
+          <textarea id="task-notes" placeholder="Links, references, details..."></textarea>
+        </label>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn">Add Task</button>
+        </div>
+        <div id="limit-warning" class="metric-box" style="margin-top:12px;background:rgba(100,0,0,0.3);display:none;">
+          <h4 style="color:#fecaca;">Limit reached</h4>
+          <p style="color:#fecaca;font-size:14px;">This member already has 2 tasks on the selected date.</p>
+        </div>
+      </form>
+
+      <!-- Filters -->
+      <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+        <div>
+          <label>
+            Filter by date
+            <input id="filter-date" type="date" />
+          </label>
+        </div>
+        <div>
+          <label>
+            Filter by member
+            <select id="filter-member"></select>
+          </label>
+        </div>
+        <button id="clear-filters" type="button" class="btn" style="padding:6px 10px;font-size:12px;">Clear</button>
+      </div>
+
+      <!-- Tasks Table -->
+      <div style="margin-top:16px;overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:80px;">Date</th>
+              <th style="width:120px;">Member</th>
+              <th style="width:150px;">Project</th>
+              <th>Task</th>
+              <th style="width:80px;">Hours</th>
+              <th style="width:90px;">Status</th>
+              <th style="width:80px;">Drive</th>
+              <th style="width:90px;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="task-table-body"></tbody>
+        </table>
+        <div class="metric-box" id="task-counter" style="margin-top:10px;background:rgba(30,41,59,0.7);">
+          <h4>Showing</h4>
+          <p id="task-count-display">0 tasks</p>
+        </div>
+      </div>
+    </main>
+    <footer>
+      © <span id="year"></span> ZenithView. All rights reserved.
+    </footer>
+
+    <script>
+      document.getElementById('year').textContent = new Date().getFullYear();
+      // Ensure the user is logged in
+      ensureLoggedIn();
+      const currentUser = getCurrentUser();
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      // Logout link handler
+      document.getElementById('logout-link').addEventListener('click', e => {
+        e.preventDefault();
+        logout();
+        window.location.href = 'login.html';
+      });
+      // Task limit per member per day
+      const DAILY_TASK_LIMIT = 2;
+      // Load data
+      let { members, projects, tasks } = loadData();
+      const taskMemberSelect = document.getElementById('task-member');
+      const taskProjectSelect = document.getElementById('task-project');
+      const taskDateInput = document.getElementById('task-date');
+      const taskHoursInput = document.getElementById('task-hours');
+      const limitWarning = document.getElementById('limit-warning');
+      const taskTableBody = document.getElementById('task-table-body');
+      const filterDateInput = document.getElementById('filter-date');
+      const filterMemberSelect = document.getElementById('filter-member');
+      const taskCounterDisplay = document.getElementById('task-count-display');
+
+      // Populate selects
+      function syncMemberSelects() {
+        // For add task
+        const current = taskMemberSelect.value;
+        taskMemberSelect.innerHTML = '';
+        // placeholder
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Select member';
+        taskMemberSelect.appendChild(placeholder);
+        // unassigned option to allow tasks with no assignee yet
+        const unassignedOpt = document.createElement('option');
+        unassignedOpt.value = 'unassigned';
+        unassignedOpt.textContent = 'Unassigned';
+        taskMemberSelect.appendChild(unassignedOpt);
+        // populate real members
+        members.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = m.name;
+          taskMemberSelect.appendChild(opt);
+        });
+        if (current) taskMemberSelect.value = current;
+        // For filter
+        const currentFilter = filterMemberSelect.value;
+        filterMemberSelect.innerHTML = '';
+        const allOpt = document.createElement('option');
+        allOpt.value = '';
+        allOpt.textContent = 'All';
+        filterMemberSelect.appendChild(allOpt);
+        members.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = m.name;
+          filterMemberSelect.appendChild(opt);
+        });
+        filterMemberSelect.value = currentFilter || '';
+      }
+
+      function syncProjectSelect() {
+        const current = taskProjectSelect.value;
+        taskProjectSelect.innerHTML = '';
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = 'Select project';
+        taskProjectSelect.appendChild(emptyOpt);
+        projects.forEach(p => {
+          const opt = document.createElement('option');
+          opt.value = p.id;
+          opt.textContent = p.name;
+          taskProjectSelect.appendChild(opt);
+        });
+        if (current) taskProjectSelect.value = current;
+      }
+
+      syncMemberSelects();
+      syncProjectSelect();
+      // default date to today
+      taskDateInput.value = todayISO();
+      filterDateInput.value = todayISO();
+
+      // Hide add task form for non-admin users
+      if (!isAdmin) {
+        document.getElementById('task-form').style.display = 'none';
+      }
+
+      // Check limit warning
+      function checkLimit() {
+        const date = taskDateInput.value;
+        const memberId = taskMemberSelect.value;
+        // hide warning if no date or no member selected or selecting unassigned
+        if (!date || !memberId || memberId === 'unassigned') {
+          limitWarning.style.display = 'none';
+          return;
+        }
+        const count = tasks.filter(t => t.date === date && t.memberId === memberId).length;
+        if (count >= DAILY_TASK_LIMIT) {
+          limitWarning.style.display = 'block';
+        } else {
+          limitWarning.style.display = 'none';
+        }
+      }
+
+      taskDateInput.addEventListener('change', checkLimit);
+      taskMemberSelect.addEventListener('change', checkLimit);
+
+      // Render tasks table
+      function renderTasks() {
+        taskTableBody.innerHTML = '';
+        let visibleTasks = tasks.slice().sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a.createdAt - b.createdAt;
+        });
+        const filterDate = filterDateInput.value;
+        const filterMember = filterMemberSelect.value;
+        if (filterDate) {
+          visibleTasks = visibleTasks.filter(t => t.date === filterDate);
+        }
+        if (filterMember) {
+          visibleTasks = visibleTasks.filter(t => t.memberId === filterMember);
+        }
+        if (visibleTasks.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 7;
+          td.style.textAlign = 'center';
+          td.style.color = '#94a3b8';
+          td.style.padding = '12px';
+          td.textContent = 'No tasks match the current filters.';
+          tr.appendChild(td);
+          taskTableBody.appendChild(tr);
+        } else {
+          visibleTasks.forEach(t => {
+            const tr = document.createElement('tr');
+            const tdDate = document.createElement('td');
+            tdDate.textContent = formatDate(t.date);
+            tr.appendChild(tdDate);
+            const tdMember = document.createElement('td');
+            // Display 'Unassigned' for tasks without a member
+            let memberLabel = '';
+            if (!t.memberId || t.memberId === 'unassigned') {
+              memberLabel = 'Unassigned';
+            } else {
+              memberLabel = getMemberName(members, t.memberId);
+            }
+            tdMember.textContent = memberLabel;
+            tr.appendChild(tdMember);
+            const tdProject = document.createElement('td');
+            tdProject.textContent = getProjectName(projects, t.projectId);
+            tr.appendChild(tdProject);
+            const tdTitle = document.createElement('td');
+            const titleDiv = document.createElement('div');
+            titleDiv.textContent = t.title;
+            const notesDiv = document.createElement('div');
+            notesDiv.style.fontSize = '12px';
+            notesDiv.style.color = '#64748b';
+            notesDiv.textContent = t.notes || '';
+            tdTitle.appendChild(titleDiv);
+            if (t.notes) tdTitle.appendChild(notesDiv);
+            tr.appendChild(tdTitle);
+            const tdHours = document.createElement('td');
+            tdHours.textContent = parseFloat(t.hours || 0).toFixed(1);
+            tr.appendChild(tdHours);
+            // Status cell
+            const tdStatus = document.createElement('td');
+            if (isAdmin || currentUser.id === t.memberId) {
+              const statusSelect = document.createElement('select');
+              ['todo','in_progress','done'].forEach(val => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = val.replace('_',' ');
+                statusSelect.appendChild(opt);
+              });
+              statusSelect.value = t.status;
+              statusSelect.addEventListener('change', () => {
+                t.status = statusSelect.value;
+                saveData({ tasks });
+                renderTasks();
+              });
+              statusSelect.style.fontSize = '12px';
+              statusSelect.style.background = 'transparent';
+              statusSelect.style.color = '#cbd5e1';
+              statusSelect.style.border = '1px solid rgba(71,85,105,0.5)';
+              statusSelect.style.borderRadius = '6px';
+              tdStatus.appendChild(statusSelect);
+            } else {
+              const statusSpan = document.createElement('span');
+              statusSpan.className = 'status-pill ' + t.status;
+              statusSpan.textContent = t.status.replace('_', ' ');
+              tdStatus.appendChild(statusSpan);
+            }
+            tr.appendChild(tdStatus);
+            // Drive link cell
+            const tdDrive = document.createElement('td');
+            if (t.driveLink) {
+              const link = document.createElement('a');
+              link.href = t.driveLink;
+              link.target = '_blank';
+              link.style.color = '#38bdf8';
+              link.style.textDecoration = 'underline';
+              link.textContent = 'Open';
+              tdDrive.appendChild(link);
+            } else {
+              tdDrive.textContent = '-';
+            }
+            tr.appendChild(tdDrive);
+            // Actions cell
+            const tdActions = document.createElement('td');
+            // Claim button for unassigned tasks
+            if ((t.memberId === 'unassigned' || !t.memberId) && currentUser && currentUser.role !== 'admin') {
+              const claimBtn = document.createElement('button');
+              claimBtn.className = 'tiny-btn';
+              claimBtn.textContent = 'claim';
+              claimBtn.addEventListener('click', () => {
+                if (confirm('Claim this task? You will become the assignee.')) {
+                  t.memberId = currentUser.id;
+                  saveData({ tasks });
+                  renderTasks();
+                }
+              });
+              tdActions.appendChild(claimBtn);
+            }
+            // Delete button for admin
+            if (isAdmin) {
+              const deleteBtn = document.createElement('button');
+              deleteBtn.className = 'tiny-btn';
+              deleteBtn.textContent = 'delete';
+              deleteBtn.addEventListener('click', () => {
+                if (confirm('Delete this task?')) {
+                  tasks = tasks.filter(tt => tt.id !== t.id);
+                  saveData({ tasks });
+                  renderTasks();
+                }
+              });
+              tdActions.appendChild(deleteBtn);
+            }
+            tr.appendChild(tdActions);
+            taskTableBody.appendChild(tr);
+          });
+        }
+        taskCounterDisplay.textContent = `${visibleTasks.length} task${visibleTasks.length !== 1 ? 's' : ''}`;
+      }
+      renderTasks();
+
+      // Form submission (admin only)
+      if (isAdmin) {
+        document.getElementById('task-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const date = taskDateInput.value;
+          const memberId = taskMemberSelect.value;
+          const projectId = taskProjectSelect.value;
+          const title = document.getElementById('task-title').value.trim();
+          const hours = taskHoursInput.value;
+          const drive = document.getElementById('task-drive').value.trim();
+          const notes = document.getElementById('task-notes').value.trim();
+          const status = document.getElementById('task-status').value;
+          // allow tasks to be created without an assigned member (unassigned)
+          if (!date || !projectId || !title) return;
+          // check limit; skip limit check if task is unassigned
+          if (memberId && memberId !== 'unassigned') {
+            const count = tasks.filter(t => t.date === date && t.memberId === memberId).length;
+            if (count >= DAILY_TASK_LIMIT) {
+              alert(`This member already has ${DAILY_TASK_LIMIT} tasks on ${formatDate(date)}.`);
+              return;
+            }
+          }
+          // use 'unassigned' if no member selected
+          const assignedMember = memberId || 'unassigned';
+          tasks.push({ id: uid(), date, memberId: assignedMember, projectId, title, hours, notes, status, driveLink: drive, createdAt: Date.now() });
+          saveData({ tasks });
+          // reset inputs
+          document.getElementById('task-title').value = '';
+          taskHoursInput.value = '';
+          document.getElementById('task-drive').value = '';
+          document.getElementById('task-notes').value = '';
+          renderTasks();
+          checkLimit();
+        });
+      }
+
+      // Filters handlers
+      filterDateInput.addEventListener('change', () => {
+        renderTasks();
+      });
+      filterMemberSelect.addEventListener('change', () => {
+        renderTasks();
+      });
+      document.getElementById('clear-filters').addEventListener('click', () => {
+        filterDateInput.value = '';
+        filterMemberSelect.value = '';
+        renderTasks();
+      });
+
+      // Watch for member/project lists changes across sessions (if user returns)
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEYS.members || e.key === STORAGE_KEYS.projects) {
+          ({ members, projects, tasks } = loadData());
+          syncMemberSelects();
+          syncProjectSelect();
+          renderTasks();
+        } else if (e.key === STORAGE_KEYS.tasks) {
+          ({ members, projects, tasks } = loadData());
+          renderTasks();
+        }
+      });
+    </script>
+  </body>
+</html>

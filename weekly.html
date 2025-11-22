@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Weekly Overview | ZenithView</title>
+    <link rel="stylesheet" href="style.css" />
+    <!-- Chart.js for weekly charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <!-- Navigation header -->
+    <header>
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+      <nav>
+        <a href="index.html">Dashboard</a>
+        <a href="team.html">Team</a>
+        <a href="projects.html">Projects</a>
+        <a href="tasks.html">Tasks</a>
+        <a href="weekly.html" class="active">Weekly</a>
+        <a href="ideas.html">Ideas</a>
+        <a href="#" id="logout-link">Logout</a>
+      </nav>
+    </header>
+    <main class="panel" style="margin:20px auto; max-width:1200px; width:100%;">
+      <h2>Weekly Meeting & Tasks</h2>
+      <p style="font-size:13px;color:#94a3b8;">Review this week's tasks, track progress, and prepare for the weekly meeting.</p>
+
+      <!-- Meeting details section -->
+      <section class="panel" id="meeting-section" style="margin-top:16px;"></section>
+
+      <!-- Weekly summary metrics -->
+      <h3 style="margin-top:24px;">This Week's Summary</h3>
+      <div class="metrics" id="weekly-metrics"></div>
+
+      <!-- Weekly charts -->
+      <div class="charts" id="weekly-charts" style="margin-top:16px;"></div>
+
+      <!-- Weekly tasks list -->
+      <h3 style="margin-top:24px;">Tasks this Week</h3>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:80px;">Date</th>
+              <th style="width:120px;">Member</th>
+              <th style="width:150px;">Project</th>
+              <th>Task</th>
+              <th style="width:80px;">Hours</th>
+              <th style="width:90px;">Status</th>
+              <th style="width:80px;">Drive</th>
+              <th style="width:100px;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="weekly-task-table"></tbody>
+        </table>
+        <div class="metric-box" id="weekly-counter" style="margin-top:10px;background:rgba(30,41,59,0.7);">
+          <h4>Showing</h4>
+          <p id="weekly-count-display">0 tasks</p>
+        </div>
+      </div>
+    </main>
+    <footer>
+      © <span id="year"></span> ZenithView. All rights reserved.
+    </footer>
+    <script>
+      // Setup and helper functions
+      document.getElementById('year').textContent = new Date().getFullYear();
+      ensureLoggedIn();
+      const currentUser = getCurrentUser();
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      document.getElementById('logout-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        logout();
+        window.location.href = 'login.html';
+      });
+
+      // Compute Monday (week start) for a given ISO date
+      function getWeekStart(isoDate) {
+        const d = isoDate ? new Date(isoDate) : new Date();
+        const day = d.getDay(); // 0=Sun..6=Sat
+        const diff = day === 0 ? -6 : 1 - day; // if Sunday, go back 6 days
+        const monday = new Date(d);
+        monday.setDate(d.getDate() + diff);
+        const year = monday.getFullYear();
+        const month = String(monday.getMonth() + 1).padStart(2, '0');
+        const date = String(monday.getDate()).padStart(2, '0');
+        return `${year}-${month}-${date}`;
+      }
+      function getWeekEnd(weekStart) {
+        const d = new Date(weekStart);
+        d.setDate(d.getDate() + 6);
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const date = String(d.getDate()).padStart(2, '0');
+        return `${year}-${month}-${date}`;
+      }
+
+      // Load data
+      let { members, projects, tasks, weekly } = loadData();
+      if (!weekly) weekly = {};
+
+      // Determine the week start to display; if meeting date is set, use that week, otherwise current week
+      const weekStart = getWeekStart(weekly.meetingDate || todayISO());
+      const weekEnd = getWeekEnd(weekStart);
+
+      // Filter tasks belonging to the current week
+      function getWeeklyTasks() {
+        return tasks.filter((t) => t.date >= weekStart && t.date <= weekEnd);
+      }
+
+      // Compute weekly metrics similar to computeMetrics, but only for this week's tasks
+      function computeWeeklyMetrics() {
+        const weeklyTasks = getWeeklyTasks();
+        const metrics = {
+          totalTasks: weeklyTasks.length,
+          tasksCompleted: 0,
+          totalPlannedHours: 0,
+          perMember: {}
+        };
+        members.forEach((m) => {
+          metrics.perMember[m.id] = {
+            name: m.name,
+            tasksAssigned: 0,
+            tasksDone: 0,
+            plannedHours: 0
+          };
+        });
+        weeklyTasks.forEach((t) => {
+          const hours = parseFloat(t.hours) || 0;
+          metrics.totalPlannedHours += hours;
+          if (t.status === 'done') metrics.tasksCompleted++;
+          if (t.memberId && t.memberId !== 'unassigned' && metrics.perMember[t.memberId]) {
+            const mMetrics = metrics.perMember[t.memberId];
+            mMetrics.tasksAssigned++;
+            mMetrics.plannedHours += hours;
+            if (t.status === 'done') mMetrics.tasksDone++;
+          }
+        });
+        // compute per member completion rate
+        Object.values(metrics.perMember).forEach((mm) => {
+          mm.completionRate = mm.tasksAssigned
+            ? (mm.tasksDone / mm.tasksAssigned) * 100
+            : 0;
+        });
+        metrics.avgCompletionAll = metrics.totalTasks
+          ? (metrics.tasksCompleted / metrics.totalTasks) * 100
+          : 0;
+        return metrics;
+      }
+
+      // Render meeting section
+      function renderMeetingSection() {
+        const section = document.getElementById('meeting-section');
+        section.innerHTML = '';
+        if (isAdmin) {
+          // Admin can edit meeting details
+          const wrapper = document.createElement('div');
+          wrapper.innerHTML = `
+            <h3>Weekly Meeting Setup</h3>
+            <p style="font-size:13px;color:#94a3b8;">Schedule and share the meeting link for this week.</p>
+            <form id="meeting-form" style="display:grid;gap:12px;margin-top:12px;">
+              <label>Meeting date<input type="date" id="meeting-date" required /></label>
+              <label>Meeting time<input type="time" id="meeting-time" required /></label>
+              <label>Meeting link<input type="url" id="meeting-link" placeholder="e.g. https://meet.google.com/abc-defg-hij" required /></label>
+              <div style="display:flex;gap:10px;align-items:center;">
+                <button type="submit" class="btn" style="padding:6px 12px;font-size:13px;">Save Meeting</button>
+                <button type="button" id="clear-meeting" class="tiny-btn" style="font-size:13px;">Clear</button>
+              </div>
+            </form>
+          `;
+          section.appendChild(wrapper);
+          // Populate existing values if any
+          const dateInput = document.getElementById('meeting-date');
+          const timeInput = document.getElementById('meeting-time');
+          const linkInput = document.getElementById('meeting-link');
+          if (weekly.meetingDate) dateInput.value = weekly.meetingDate;
+          if (weekly.meetingTime) timeInput.value = weekly.meetingTime;
+          if (weekly.meetLink) linkInput.value = weekly.meetLink;
+          // Handle save
+          document.getElementById('meeting-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            weekly.meetingDate = dateInput.value;
+            weekly.meetingTime = timeInput.value;
+            weekly.meetLink = linkInput.value.trim();
+            saveData({ weekly });
+            alert('Meeting details saved.');
+            // reload to recalculate week if meeting date changed
+            window.location.reload();
+          });
+          // Handle clear
+          document.getElementById('clear-meeting').addEventListener('click', () => {
+            if (confirm('Remove meeting details?')) {
+              weekly = {};
+              saveData({ weekly });
+              window.location.reload();
+            }
+          });
+        } else {
+          // Non-admin view: show meeting details
+          const heading = document.createElement('h3');
+          heading.textContent = 'Weekly Meeting';
+          section.appendChild(heading);
+          const details = document.createElement('div');
+          details.style.fontSize = '13px';
+          details.style.color = '#94a3b8';
+          if (weekly.meetingDate) {
+            const date = new Date(`${weekly.meetingDate}T${weekly.meetingTime || '00:00'}`);
+            const options = { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' };
+            const dateString = date.toLocaleDateString(undefined, options);
+            const timeString = weekly.meetingTime ? weekly.meetingTime : '';
+            const p = document.createElement('p');
+            p.textContent = `Next meeting: ${dateString}${timeString ? ' at ' + timeString : ''}`;
+            details.appendChild(p);
+            if (weekly.meetLink) {
+              const link = document.createElement('a');
+              link.href = weekly.meetLink;
+              link.target = '_blank';
+              link.style.color = '#38bdf8';
+              link.style.textDecoration = 'underline';
+              link.textContent = 'Join meeting';
+              details.appendChild(link);
+            }
+          } else {
+            const p = document.createElement('p');
+            p.textContent = 'No meeting scheduled for this week. Check back later.';
+            details.appendChild(p);
+          }
+          section.appendChild(details);
+        }
+      }
+
+      // Render weekly metrics summary boxes
+      function renderWeeklyMetrics() {
+        const metrics = computeWeeklyMetrics();
+        const summary = document.getElementById('weekly-metrics');
+        summary.innerHTML = '';
+        const items = [
+          { title: 'Week Tasks', value: metrics.totalTasks },
+          { title: 'Tasks Completed', value: metrics.tasksCompleted },
+          { title: 'Planned Hours', value: metrics.totalPlannedHours.toFixed(1) },
+          { title: 'Avg Completion', value: metrics.avgCompletionAll.toFixed(1) + '%' }
+        ];
+        items.forEach((item) => {
+          const box = document.createElement('div');
+          box.className = 'metric-box';
+          const h4 = document.createElement('h4');
+          h4.textContent = item.title;
+          const p = document.createElement('p');
+          p.textContent = item.value;
+          box.appendChild(h4);
+          box.appendChild(p);
+          summary.appendChild(box);
+        });
+      }
+
+      // Render weekly charts using Chart.js
+      let weeklyCharts = [];
+      function renderWeeklyCharts() {
+        // destroy existing charts
+        if (weeklyCharts.length) {
+          weeklyCharts.forEach((c) => c.destroy());
+          weeklyCharts = [];
+        }
+        const metrics = computeWeeklyMetrics();
+        const names = Object.values(metrics.perMember).map((m) => m.name);
+        const completionRates = Object.values(metrics.perMember).map((m) => m.completionRate.toFixed(1));
+        const tasksDone = Object.values(metrics.perMember).map((m) => m.tasksDone);
+        const palette = ['#38bdf8', '#0ea5e9', '#a78bfa', '#f472b6', '#facc15', '#4ade80'];
+        const chartsContainer = document.getElementById('weekly-charts');
+        chartsContainer.innerHTML = '';
+        // Chart 1: tasks done
+        const card1 = document.createElement('div');
+        card1.className = 'chart-card';
+        const h31 = document.createElement('h3');
+        h31.textContent = 'Tasks Completed (count)';
+        const canvas1 = document.createElement('canvas');
+        card1.appendChild(h31);
+        card1.appendChild(canvas1);
+        chartsContainer.appendChild(card1);
+        const countChart = new Chart(canvas1, {
+          type: 'bar',
+          data: {
+            labels: names,
+            datasets: [{ label: 'Done', data: tasksDone, backgroundColor: palette, borderWidth: 1 }]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => `${ctx.parsed.y} tasks` } } },
+            scales: {
+              y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(71,85,105,0.3)' } },
+              x: { ticks: { color: '#94a3b8' }, grid: { display: false } }
+            }
+          }
+        });
+        weeklyCharts.push(countChart);
+        // Chart 2: completion rate
+        const card2 = document.createElement('div');
+        card2.className = 'chart-card';
+        const h32 = document.createElement('h3');
+        h32.textContent = 'Completion Rate (%)';
+        const canvas2 = document.createElement('canvas');
+        card2.appendChild(h32);
+        card2.appendChild(canvas2);
+        chartsContainer.appendChild(card2);
+        const rateChart = new Chart(canvas2, {
+          type: 'bar',
+          data: {
+            labels: names,
+            datasets: [{ label: '%', data: completionRates, backgroundColor: palette, borderWidth: 1 }]
+          },
+          options: {
+            responsive: true,
+            plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => `${ctx.parsed.y}%` } } },
+            scales: {
+              y: { beginAtZero: true, max: 100, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(71,85,105,0.3)' } },
+              x: { ticks: { color: '#94a3b8' }, grid: { display: false } }
+            }
+          }
+        });
+        weeklyCharts.push(rateChart);
+      }
+
+      // Render weekly tasks table
+      function renderWeeklyTasks() {
+        const tbody = document.getElementById('weekly-task-table');
+        tbody.innerHTML = '';
+        const weeklyTasks = getWeeklyTasks().sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a.createdAt - b.createdAt;
+        });
+        if (weeklyTasks.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 8;
+          td.style.textAlign = 'center';
+          td.style.color = '#94a3b8';
+          td.style.padding = '12px';
+          td.textContent = 'No tasks scheduled for this week.';
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+        } else {
+          weeklyTasks.forEach((t) => {
+            const tr = document.createElement('tr');
+            // date
+            const tdDate = document.createElement('td');
+            tdDate.textContent = formatDate(t.date);
+            tr.appendChild(tdDate);
+            // member
+            const tdMember = document.createElement('td');
+            let memberLabel = '';
+            if (!t.memberId || t.memberId === 'unassigned') {
+              memberLabel = 'Unassigned';
+            } else {
+              memberLabel = getMemberName(members, t.memberId);
+            }
+            tdMember.textContent = memberLabel;
+            tr.appendChild(tdMember);
+            // project
+            const tdProject = document.createElement('td');
+            tdProject.textContent = getProjectName(projects, t.projectId);
+            tr.appendChild(tdProject);
+            // title and notes
+            const tdTitle = document.createElement('td');
+            const titleDiv = document.createElement('div');
+            titleDiv.textContent = t.title;
+            const notesDiv = document.createElement('div');
+            notesDiv.style.fontSize = '12px';
+            notesDiv.style.color = '#64748b';
+            notesDiv.textContent = t.notes || '';
+            tdTitle.appendChild(titleDiv);
+            if (t.notes) tdTitle.appendChild(notesDiv);
+            tr.appendChild(tdTitle);
+            // hours
+            const tdHours = document.createElement('td');
+            tdHours.textContent = parseFloat(t.hours || 0).toFixed(1);
+            tr.appendChild(tdHours);
+            // status
+            const tdStatus = document.createElement('td');
+            if (isAdmin || (currentUser && currentUser.id === t.memberId)) {
+              const select = document.createElement('select');
+              ['todo', 'in_progress', 'done'].forEach((val) => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = val.replace('_', ' ');
+                select.appendChild(opt);
+              });
+              select.value = t.status;
+              select.addEventListener('change', () => {
+                t.status = select.value;
+                saveData({ tasks });
+                renderWeeklyMetrics();
+                renderWeeklyCharts();
+                renderWeeklyTasks();
+              });
+              select.style.fontSize = '12px';
+              select.style.background = 'transparent';
+              select.style.color = '#cbd5e1';
+              select.style.border = '1px solid rgba(71,85,105,0.5)';
+              select.style.borderRadius = '6px';
+              tdStatus.appendChild(select);
+            } else {
+              const span = document.createElement('span');
+              span.className = 'status-pill ' + t.status;
+              span.textContent = t.status.replace('_', ' ');
+              tdStatus.appendChild(span);
+            }
+            tr.appendChild(tdStatus);
+            // drive link
+            const tdDrive = document.createElement('td');
+            if (t.driveLink) {
+              const link = document.createElement('a');
+              link.href = t.driveLink;
+              link.target = '_blank';
+              link.style.color = '#38bdf8';
+              link.style.textDecoration = 'underline';
+              link.textContent = 'Open';
+              tdDrive.appendChild(link);
+            } else {
+              tdDrive.textContent = '-';
+            }
+            tr.appendChild(tdDrive);
+            // actions
+            const tdActions = document.createElement('td');
+            // claim for unassigned tasks
+            if ((t.memberId === 'unassigned' || !t.memberId) && currentUser && currentUser.role !== 'admin') {
+              const claimBtn = document.createElement('button');
+              claimBtn.className = 'tiny-btn';
+              claimBtn.textContent = 'claim';
+              claimBtn.addEventListener('click', () => {
+                if (confirm('Claim this task? You will become the assignee.')) {
+                  t.memberId = currentUser.id;
+                  saveData({ tasks });
+                  renderWeeklyMetrics();
+                  renderWeeklyCharts();
+                  renderWeeklyTasks();
+                }
+              });
+              tdActions.appendChild(claimBtn);
+            }
+            if (isAdmin) {
+              const deleteBtn = document.createElement('button');
+              deleteBtn.className = 'tiny-btn';
+              deleteBtn.textContent = 'delete';
+              deleteBtn.addEventListener('click', () => {
+                if (confirm('Delete this task?')) {
+                  tasks = tasks.filter((tt) => tt.id !== t.id);
+                  saveData({ tasks });
+                  renderWeeklyMetrics();
+                  renderWeeklyCharts();
+                  renderWeeklyTasks();
+                }
+              });
+              tdActions.appendChild(deleteBtn);
+            }
+            tr.appendChild(tdActions);
+            tbody.appendChild(tr);
+          });
+        }
+        document.getElementById('weekly-count-display').textContent = `${weeklyTasks.length} task${weeklyTasks.length !== 1 ? 's' : ''}`;
+      }
+
+      // Initial render
+      renderMeetingSection();
+      renderWeeklyMetrics();
+      renderWeeklyCharts();
+      renderWeeklyTasks();
+
+      // Listen for storage events to update weekly view if tasks changed in other tabs
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEYS.tasks || e.key === STORAGE_KEYS.members) {
+          ({ members, projects, tasks, weekly } = loadData());
+          renderWeeklyMetrics();
+          renderWeeklyCharts();
+          renderWeeklyTasks();
+        } else if (e.key === STORAGE_KEYS.weekly) {
+          ({ members, projects, tasks, weekly } = loadData());
+          renderMeetingSection();
+        }
+      });
+    </script>
+  </body>
+</html>

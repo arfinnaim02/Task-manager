@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Team | ZenithView</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+      <nav>
+        <a href="index.html">Dashboard</a>
+        <a href="team.html" class="active">Team</a>
+        <a href="projects.html">Projects</a>
+        <a href="tasks.html">Tasks</a>
+        <a href="weekly.html">Weekly</a>
+        <a href="ideas.html">Ideas</a>
+        <a href="#" id="logout-link">Logout</a>
+      </nav>
+    </header>
+    <main class="panel" style="margin:20px auto; max-width:800px; width:100%;">
+      <h2>Team Members</h2>
+      <p style="font-size:13px;color:#94a3b8;">Add and manage your team. Each member can be assigned up to 2 tasks per day.</p>
+
+      <!-- Add Member Form -->
+      <div id="member-form-container">
+        <form id="member-form">
+          <div class="grid-2">
+            <label>
+              Name
+              <input id="member-name" type="text" placeholder="e.g. Arfin" required />
+            </label>
+            <label>
+              Username
+              <input id="member-username" type="text" placeholder="e.g. arfin" required />
+            </label>
+            <label>
+              Password
+              <input id="member-password" type="password" placeholder="e.g. pass123" required />
+            </label>
+            <label>
+              Role
+              <select id="member-role">
+                <option value="member" selected>Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+          </div>
+          <button type="submit" class="btn">Add Member</button>
+        </form>
+      </div>
+
+      <!-- List of members -->
+      <h3>Current Members</h3>
+      <div class="list" id="member-list"></div>
+    </main>
+    <footer>
+      © <span id="year"></span> ZenithView. All rights reserved.
+    </footer>
+
+    <script>
+      document.getElementById("year").textContent = new Date().getFullYear();
+      // Ensure logged in
+      ensureLoggedIn();
+      const currentUser = getCurrentUser();
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      // Logout handler
+      document.getElementById('logout-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        logout();
+        window.location.href = 'login.html';
+      });
+
+      // Load initial data
+      let { members, tasks } = loadData();
+
+      const memberListEl = document.getElementById('member-list');
+
+      function renderMembers() {
+        memberListEl.innerHTML = '';
+        if (members.length === 0) {
+          memberListEl.innerHTML = '<div style="text-align:center;padding:12px;color:#94a3b8;font-size:14px;">No members yet.</div>';
+          return;
+        }
+        members.forEach(m => {
+          // Count tasks assigned to this member
+          const count = tasks.filter(t => t.memberId === m.id).length;
+          const item = document.createElement('div');
+          item.className = 'list-item';
+          const info = document.createElement('div');
+          info.className = 'info';
+          const title = document.createElement('div');
+          title.style.fontWeight = '500';
+          title.textContent = m.name;
+          info.appendChild(title);
+          const meta = document.createElement('div');
+          meta.style.fontSize = '12px';
+          meta.style.color = '#94a3b8';
+          let metaText = '';
+          if (m.role) metaText += m.role + ' · ';
+          metaText += `${count} task${count !== 1 ? 's' : ''}`;
+          meta.textContent = metaText;
+          info.appendChild(meta);
+          item.appendChild(info);
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+          if (isAdmin) {
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'tiny-btn';
+            removeBtn.textContent = 'remove';
+            removeBtn.addEventListener('click', () => {
+              if (confirm('Remove this member? Tasks will retain the name but cannot be reassigned.')) {
+                members = members.filter(mm => mm.id !== m.id);
+                // Also remove from users list
+                const users = loadUsers().filter(u => u.id !== m.id);
+                saveUsers(users);
+                saveData({ members });
+                ({ tasks } = loadData());
+                renderMembers();
+              }
+            });
+            actions.appendChild(removeBtn);
+          }
+          item.appendChild(actions);
+          memberListEl.appendChild(item);
+        });
+      }
+
+      renderMembers();
+
+      // Handle form submission
+      const formContainer = document.getElementById('member-form-container');
+      if (!isAdmin) {
+        // hide form for non-admins
+        formContainer.style.display = 'none';
+      } else {
+        // admin add member
+        document.getElementById('member-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const nameInput = document.getElementById('member-name');
+          const usernameInput = document.getElementById('member-username');
+          const passwordInput = document.getElementById('member-password');
+          const roleSelect = document.getElementById('member-role');
+          const name = nameInput.value.trim();
+          const username = usernameInput.value.trim();
+          const password = passwordInput.value;
+          const role = roleSelect.value;
+          if (!name || !username || !password) return;
+          // Check if username exists
+          const users = loadUsers();
+          if (users.some(u => u.username === username)) {
+            alert('Username already exists.');
+            return;
+          }
+          // create user
+          const newId = uid();
+          users.push({ id: newId, username, password, name, role });
+          saveUsers(users);
+          // add to members if role is member (admin user does not go into members array)
+          if (role === 'member') {
+            members.push({ id: newId, name: name, role });
+            saveData({ members });
+          }
+          // reset form
+          nameInput.value = '';
+          usernameInput.value = '';
+          passwordInput.value = '';
+          roleSelect.value = 'member';
+          // reload view
+          renderMembers();
+        });
+      }
+    </script>
+  </body>
+</html>

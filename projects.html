@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Projects | ZenithView</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+      <nav>
+        <a href="index.html">Dashboard</a>
+        <a href="team.html">Team</a>
+        <a href="projects.html" class="active">Projects</a>
+        <a href="tasks.html">Tasks</a>
+        <a href="weekly.html">Weekly</a>
+        <a href="ideas.html">Ideas</a>
+        <a href="#" id="logout-link">Logout</a>
+      </nav>
+    </header>
+    <main class="panel" style="margin:20px auto; max-width:900px; width:100%;">
+      <h2>Projects</h2>
+      <p style="font-size:13px;color:#94a3b8;">Create projects with start and due dates to organise tasks.</p>
+
+      <!-- Add Project Form (only visible to admin) -->
+      <div id="project-form-container">
+        <form id="project-form">
+          <label>
+            Project name
+            <input id="project-name" type="text" placeholder="e.g. Zenith Landing Page" required />
+          </label>
+          <div class="grid-2">
+            <label>
+              Start date
+              <input id="project-start" type="date" required />
+            </label>
+            <label>
+              Due date
+              <input id="project-due" type="date" required />
+            </label>
+          </div>
+          <label>
+            Drive link (optional)
+            <input id="project-drive" type="url" placeholder="Google Drive link" />
+          </label>
+          <label>
+            Notes (optional)
+            <textarea id="project-notes" placeholder="Short description, scope, client name, etc."></textarea>
+          </label>
+          <button type="submit" class="btn">Add Project</button>
+        </form>
+      </div>
+
+      <!-- List of projects -->
+      <h3>Current Projects</h3>
+      <div class="list" id="project-list"></div>
+    </main>
+    <footer>
+      © <span id="year"></span> ZenithView. All rights reserved.
+    </footer>
+
+    <script>
+      document.getElementById("year").textContent = new Date().getFullYear();
+      // Ensure login
+      ensureLoggedIn();
+      const currentUser = getCurrentUser();
+      const isAdmin = currentUser && currentUser.role === 'admin';
+      // logout
+      document.getElementById('logout-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        logout();
+        window.location.href = 'login.html';
+      });
+      let { projects, tasks } = loadData();
+
+      const projectListEl = document.getElementById('project-list');
+
+      function renderProjects() {
+        projectListEl.innerHTML = '';
+        if (projects.length === 0) {
+          projectListEl.innerHTML = '<div style="text-align:center;padding:12px;color:#94a3b8;font-size:14px;">No projects yet.</div>';
+          return;
+        }
+        projects.forEach(p => {
+          const item = document.createElement('div');
+          item.className = 'list-item';
+          const info = document.createElement('div');
+          info.className = 'info';
+          const title = document.createElement('div');
+          title.style.fontWeight = '500';
+          title.textContent = p.name;
+          info.appendChild(title);
+          const meta = document.createElement('div');
+          meta.style.fontSize = '12px';
+          meta.style.color = '#94a3b8';
+          const start = formatDate(p.startDate);
+          const due = formatDate(p.dueDate);
+          const days = Math.round((new Date(p.dueDate) - new Date(p.startDate)) / (1000 * 60 * 60 * 24)) + 1;
+          const taskCount = tasks.filter(t => t.projectId === p.id).length;
+          meta.textContent = `${start} → ${due} · ${days} days · ${taskCount} task${taskCount !== 1 ? 's' : ''}`;
+          info.appendChild(meta);
+          if (p.notes) {
+            const notes = document.createElement('div');
+            notes.style.fontSize = '12px';
+            notes.style.color = '#64748b';
+            notes.textContent = p.notes;
+            info.appendChild(notes);
+          }
+          if (p.driveLink) {
+            const link = document.createElement('a');
+            link.href = p.driveLink;
+            link.target = '_blank';
+            link.style.fontSize = '12px';
+            link.style.color = '#38bdf8';
+            link.textContent = 'Drive link';
+            link.style.textDecoration = 'underline';
+            info.appendChild(link);
+          }
+          item.appendChild(info);
+          const actions = document.createElement('div');
+          actions.className = 'actions';
+          if (isAdmin) {
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'tiny-btn';
+            removeBtn.textContent = 'archive';
+            removeBtn.addEventListener('click', () => {
+              if (confirm('Archive this project? Existing tasks will retain the name but the project cannot be selected for new tasks.')) {
+                projects = projects.filter(pp => pp.id !== p.id);
+                saveData({ projects });
+                ({ tasks } = loadData());
+                renderProjects();
+              }
+            });
+            actions.appendChild(removeBtn);
+          }
+          item.appendChild(actions);
+          projectListEl.appendChild(item);
+        });
+      }
+      renderProjects();
+
+      // Set default start date to today
+      document.getElementById('project-start').value = todayISO();
+
+      // Form submission
+      const formContainer = document.getElementById('project-form-container');
+      if (!isAdmin) {
+        // hide form for non-admin
+        formContainer.style.display = 'none';
+      } else {
+        document.getElementById('project-form').addEventListener('submit', e => {
+          e.preventDefault();
+          const name = document.getElementById('project-name').value.trim();
+          const start = document.getElementById('project-start').value;
+          const due = document.getElementById('project-due').value;
+          const drive = document.getElementById('project-drive').value.trim();
+          const notes = document.getElementById('project-notes').value.trim();
+          if (!name || !start || !due) return;
+          if (new Date(due) < new Date(start)) {
+            alert('Due date cannot be before start date.');
+            return;
+          }
+          projects.push({ id: uid(), name, startDate: start, dueDate: due, notes, driveLink: drive });
+          saveData({ projects });
+          // reset form
+          document.getElementById('project-form').reset();
+          document.getElementById('project-start').value = todayISO();
+          renderProjects();
+        });
+      }
+    </script>
+  </body>
+</html>

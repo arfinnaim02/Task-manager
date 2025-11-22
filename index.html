@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ZenithView Dashboard</title>
+    <link rel="stylesheet" href="style.css" />
+    <!-- Chart.js for dashboard charts -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <!-- Header with navigation -->
+    <header>
+      <a href="index.html" class="logo">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+      <nav>
+        <a href="index.html" class="active">Dashboard</a>
+        <a href="team.html">Team</a>
+        <a href="projects.html">Projects</a>
+        <a href="tasks.html">Tasks</a>
+        <a href="weekly.html">Weekly</a>
+        <a href="ideas.html">Ideas</a>
+        <a href="#" id="logout-link">Logout</a>
+      </nav>
+    </header>
+    <main class="panel" style="margin:20px auto; max-width:1200px; width:100%;">
+      <h2>Interactive Weekly Dashboard</h2>
+      <p style="font-size:13px;color:#94a3b8;">Track your team's progress across all projects.</p>
+
+      <!-- Metrics summary -->
+      <div class="metrics" id="metrics-summary"></div>
+
+      <!-- Charts row -->
+      <div class="charts">
+        <div class="chart-card">
+          <h3>Tasks Completed per Member (%)</h3>
+          <canvas id="completionChart"></canvas>
+        </div>
+        <div class="chart-card">
+          <h3>Tasks Completed per Member (count)</h3>
+          <canvas id="countChart"></canvas>
+        </div>
+        <div class="chart-card">
+          <h3>Planned Hours Distribution</h3>
+          <canvas id="hoursChart"></canvas>
+        </div>
+      </div>
+    </main>
+    <footer>
+      © <span id="year"></span> ZenithView. All rights reserved.
+    </footer>
+
+    <script>
+      // Ensure user is logged in before rendering dashboard
+      ensureLoggedIn();
+      // Logout handler
+      document.getElementById('logout-link').addEventListener('click', (e) => {
+        e.preventDefault();
+        logout();
+        window.location.href = 'login.html';
+      });
+      // Populate current year in footer
+      document.getElementById("year").textContent = new Date().getFullYear();
+
+      // Load data and compute metrics
+      const { members, tasks } = loadData();
+      const metrics = computeMetrics(members, tasks);
+
+      // Render metrics summary boxes
+      const summaryDiv = document.getElementById("metrics-summary");
+      summaryDiv.innerHTML = '';
+      const metricData = [
+        { title: 'Total Tasks', value: metrics.totalTasks },
+        { title: 'Total Planned Hours', value: metrics.totalPlannedHours.toFixed(1) },
+        { title: 'Avg Completion', value: metrics.avgCompletionAll.toFixed(1) + '%' }
+      ];
+      metricData.forEach(item => {
+        const box = document.createElement('div');
+        box.className = 'metric-box';
+        const h4 = document.createElement('h4');
+        h4.textContent = item.title;
+        const p = document.createElement('p');
+        p.textContent = item.value;
+        box.appendChild(h4);
+        box.appendChild(p);
+        summaryDiv.appendChild(box);
+      });
+
+      // Prepare data for charts
+      const memberNames = Object.values(metrics.perMember).map(m => m.name);
+      const completionRates = Object.values(metrics.perMember).map(m => m.completionRate.toFixed(1));
+      const tasksDone = Object.values(metrics.perMember).map(m => m.tasksDone);
+      const plannedHours = Object.values(metrics.perMember).map(m => m.plannedHours.toFixed(1));
+
+      // Chart palette (no specific colours enforced, Chart.js will cycle defaults)
+      const palette = [
+        '#38bdf8', '#0ea5e9', '#a78bfa', '#f472b6', '#facc15', '#4ade80'
+      ];
+
+      // Completion chart
+      new Chart(document.getElementById('completionChart'), {
+        type: 'bar',
+        data: {
+          labels: memberNames,
+          datasets: [
+            {
+              label: '% Completed',
+              data: completionRates,
+              backgroundColor: palette,
+              borderWidth: 1
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: context => `${context.parsed.y}%`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              max: 100,
+              ticks: { color: '#94a3b8' },
+              grid: { color: 'rgba(71, 85, 105, 0.3)' }
+            },
+            x: {
+              ticks: { color: '#94a3b8' },
+              grid: { display: false }
+            }
+          }
+        }
+      });
+
+      // Count chart
+      new Chart(document.getElementById('countChart'), {
+        type: 'bar',
+        data: {
+          labels: memberNames,
+          datasets: [
+            {
+              label: 'Tasks Done',
+              data: tasksDone,
+              backgroundColor: palette,
+              borderWidth: 1
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: context => `${context.parsed.y} tasks`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: { color: '#94a3b8' },
+              grid: { color: 'rgba(71, 85, 105, 0.3)' }
+            },
+            x: {
+              ticks: { color: '#94a3b8' },
+              grid: { display: false }
+            }
+          }
+        }
+      });
+
+      // Hours distribution chart
+      new Chart(document.getElementById('hoursChart'), {
+        type: 'pie',
+        data: {
+          labels: memberNames,
+          datasets: [
+            {
+              label: 'Planned Hours',
+              data: plannedHours,
+              backgroundColor: palette,
+              borderWidth: 1
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: {
+              labels: { color: '#94a3b8', boxWidth: 12, padding: 10 }
+            },
+            tooltip: {
+              callbacks: {
+                label: context => `${context.label}: ${context.parsed}h`
+              }
+            }
+          }
+        }
+      });
+    </script>
+  </body>
+</html>

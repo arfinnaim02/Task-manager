@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Register | ZenithView</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+    <script src="auth.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="#" class="logo" style="pointer-events:none;">
+        <img src="logo.png" alt="ZenithView logo" />
+        <span style="font-weight:600;font-size:18px;color:#f8fafc;">ZenithView</span>
+      </a>
+    </header>
+    <main class="panel" style="margin:80px auto 0; max-width:420px; width:100%;">
+      <h2>Create Account</h2>
+      <p style="font-size:14px;color:#94a3b8;margin-bottom:16px;">Join as a team member</p>
+      <form id="register-form">
+        <label>
+          Name
+          <input id="reg-name" type="text" placeholder="Full name" required />
+        </label>
+        <label>
+          Username
+          <input id="reg-username" type="text" placeholder="Username" required />
+        </label>
+        <label>
+          Password
+          <input id="reg-password" type="password" placeholder="Password" required />
+        </label>
+        <label>
+          Confirm password
+          <input id="reg-confirm" type="password" placeholder="Confirm password" required />
+        </label>
+        <div id="reg-error" style="color:#fca5a5;font-size:13px;display:none;margin-bottom:8px;"></div>
+        <button type="submit" class="btn" style="width:100%;">Register</button>
+      </form>
+      <p style="font-size:13px;color:#94a3b8;margin-top:16px;text-align:center;">
+        Already have an account? <a href="login.html" style="color:#38bdf8;">Login</a>
+      </p>
+    </main>
+    <script>
+      initDefaultAdmin();
+      document.getElementById('register-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const name = document.getElementById('reg-name').value.trim();
+        const username = document.getElementById('reg-username').value.trim();
+        const password = document.getElementById('reg-password').value;
+        const confirm = document.getElementById('reg-confirm').value;
+        const errorDiv = document.getElementById('reg-error');
+        if (!name || !username || !password || !confirm) {
+          errorDiv.textContent = 'Please fill all fields.';
+          errorDiv.style.display = 'block';
+          return;
+        }
+        if (password !== confirm) {
+          errorDiv.textContent = 'Passwords do not match.';
+          errorDiv.style.display = 'block';
+          return;
+        }
+        const users = loadUsers();
+        if (users.some(u => u.username === username)) {
+          errorDiv.textContent = 'Username already exists.';
+          errorDiv.style.display = 'block';
+          return;
+        }
+        // create new user with member role
+        const newUser = { id: uid(), username, password, name, role: 'member' };
+        users.push(newUser);
+        saveUsers(users);
+        // also append to members list
+        let data = loadData();
+        data.members.push({ id: newUser.id, name: name, role: 'member' });
+        saveData({ members: data.members });
+        // set current user and redirect to dashboard
+        setCurrentUser(newUser.id);
+        errorDiv.style.display = 'none';
+        window.location.href = 'index.html';
+      });
+    </script>
+  </body>
+</html>
